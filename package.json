@@ -1,0 +1,16 @@
+{
+  "name": "schola-exam-kiosk",
+  "productName": "Schola Exam Kiosk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Locked-down CBT app for school lab PCs; connects to the Schola Exam Centre.",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "icons": "tauri icon ../schola-app/assets/brand/icon.png"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@tauri-apps/cli-win32-x64-msvc": "^2.13.1"
+  }
+}

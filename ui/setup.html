@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Schola Exam Kiosk</title>
+    <link rel="stylesheet" href="kiosk.css" />
+  </head>
+  <body>
+    <main class="card">
+      <img class="logo" src="logo.png" alt="" />
+      <h1>Schola Exam Kiosk</h1>
+      <p id="status" class="muted">Looking for the exam centre…</p>
+      <div id="spinner" class="spinner"></div>
+
+      <div id="found" hidden>
+        <p class="muted">Exam centres on this network:</p>
+        <div id="list" class="list"></div>
+      </div>
+
+      <form id="manual" hidden>
+        <label for="addr">Or type the address shown on the Exam Centre PC</label>
+        <div class="row">
+          <input id="addr" placeholder="e.g. 192.168.0.10:8080" autocomplete="off" spellcheck="false" />
+          <button type="submit">Connect</button>
+        </div>
+        <p id="error" class="error" role="alert"></p>
+      </form>
+
+      <div class="actions">
+        <button id="rescan" class="ghost" hidden>Search again</button>
+        <button id="quit" class="ghost">Close the kiosk</button>
+      </div>
+    </main>
+
+    <script>
+      const { invoke } = window.__TAURI__.core
+      const $ = (id) => document.getElementById(id)
+      const PORTS = [8080, 8081, 8082, 8083]
+
+      function normalise(raw) {
+        let s = String(raw || '').trim()
+        if (!s) return null
+        if (!/^https?:\/\//i.test(s)) s = 'http://' + s
+        try {
+          const u = new URL(s)
+          if (!u.port) u.port = '8080'
+          return u.origin
+        } catch {
+          return null
+        }
+      }
+
+      async function hello(origin, ms) {
+        const ctl = new AbortController()
+        const t = setTimeout(() => ctl.abort(), ms)
+        try {
+          const r = await fetch(origin + '/api/hello', { signal: ctl.signal, cache: 'no-store' })
+          if (!r.ok) return null
+          const j = await r.json()
+          return typeof j?.ready === 'boolean' ? j : null
+        } catch {
+          return null
+        } finally {
+          clearTimeout(t)
+        }
+      }
+
+      // Connect: remember the centre and its exit code (salted), then show the exam page.
+      async function connect(origin) {
+        $('error').textContent = ''
+        const h = await hello(origin, 4000)
+        if (!h) return fail('No Exam Centre answered at ' + origin.replace('http://', '') + '.')
+        if (!h.ready) return fail('The Exam Centre at ' + origin.replace('http://', '') + ' is locked. Ask the invigilator to open it, then try again.')
+        let info = {}
+        try {
+          const r = await fetch(origin + '/api/kiosk', { cache: 'no-store' })
+          if (r.ok) info = await r.json()
+        } catch {}
+        const old = await invoke('get_config')
+        await invoke('save_config', {
+          config: {
+            centreUrl: origin,
+            school: info.school || h.school || old.school || null,
+            exitSalt: info.salt || old.exitSalt || null,
+            exitHash: info.hash || old.exitHash || null,
+          },
+        })
+        $('status').textContent = 'Opening the exam page…'
+        try {
+          await invoke('open_centre', { url: origin + '/' })
+        } catch (e) {
+          fail(String(e))
+        }
+      }
+
+      function fail(msg) {
+        $('manual').hidden = false
+        $('rescan').hidden = false
+        $('spinner').hidden = true
+        $('error').textContent = msg
+        $('status').textContent = 'Could not open the exam centre.'
+      }
+
+      // Try every address on this PC's network(s) on the centre's usual ports.
+      async function scan() {
+        $('spinner').hidden = false
+        $('found').hidden = true
+        $('list').innerHTML = ''
+        $('status').textContent = 'Searching the school network for the exam centre…'
+        const ips = await invoke('local_ipv4s')
+        const targets = []
+        for (const ip of ips) {
+          const base = ip.split('.').slice(0, 3).join('.')
+          for (let i = 1; i < 255; i++) for (const p of PORTS) targets.push(`http://${base}.${i}:${p}`)
+        }
+        const found = []
+        let next = 0
+        async function worker() {
+          while (next < targets.length) {
+            const origin = targets[next++]
+            const h = await hello(origin, 1200)
+            if (h) {
+              found.push({ origin, ...h })
+              show(found)
+            }
+          }
+        }
+        await Promise.all(Array.from({ length: 64 }, worker))
+        $('spinner').hidden = true
+        $('manual').hidden = false
+        $('rescan').hidden = false
+        if (found.length === 1 && found[0].ready) return connect(found[0].origin)
+        $('status').textContent = found.length
+          ? 'Pick the exam centre for this room.'
+          : ips.length
+            ? 'No exam centre found. Check the Exam Centre PC is on and open, and that both PCs are on the same network.'
+            : 'This PC is not connected to a network.'
+      }
+
+      function show(found) {
+        $('found').hidden = false
+        $('list').innerHTML = ''
+        for (const c of found) {
+          const b = document.createElement('button')
+          b.className = 'item'
+          b.innerHTML = `<strong></strong><span class="muted"></span>`
+          b.querySelector('strong').textContent = c.school || 'Exam Centre (locked)'
+          b.querySelector('span').textContent = c.origin.replace('http://', '')
+          b.onclick = () => connect(c.origin)
+          $('list').appendChild(b)
+        }
+      }
+
+      $('manual').onsubmit = (e) => {
+        e.preventDefault()
+        const o = normalise($('addr').value)
+        if (!o) return fail('That address doesn\'t look right. It looks like 192.168.0.10:8080.')
+        connect(o)
+      }
+      $('rescan').onclick = () => scan()
+      $('quit').onclick = () => invoke('quit').catch((e) => alert(e))
+      document.addEventListener('contextmenu', (e) => e.preventDefault())
+
+      // Start: the last centre first (unless the invigilator asked to pick another), then search.
+      ;(async () => {
+        const search = new URLSearchParams(location.search).has('search')
+        const cfg = await invoke('get_config')
+        if (cfg.centreUrl) $('addr').value = cfg.centreUrl.replace('http://', '')
+        if (!search && cfg.centreUrl) {
+          $('status').textContent = 'Connecting to ' + (cfg.school || cfg.centreUrl.replace('http://', '')) + '…'
+          const h = await hello(cfg.centreUrl, 3000)
+          if (h?.ready) return connect(cfg.centreUrl)
+        }
+        scan()
+      })()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,72 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: 'Segoe UI', system-ui, sans-serif;
+  background: linear-gradient(160deg, #0f3d2e, #14532d 60%, #166534);
+  color: #0f172a;
+  display: grid;
+  place-items: center;
+  user-select: none;
+}
+body.exit { background: #0f172a; }
+.card {
+  background: #fff;
+  border-radius: 18px;
+  padding: 36px 40px;
+  width: min(560px, 92vw);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+  text-align: center;
+}
+.card.small { width: 100%; height: 100vh; border-radius: 0; padding: 28px; box-shadow: none; }
+.logo { width: 72px; height: 72px; border-radius: 16px; }
+h1 { margin: 12px 0 4px; font-size: 24px; }
+h2 { margin: 0 0 8px; }
+.muted { color: #64748b; font-size: 14px; }
+.error { color: #b91c1c; font-size: 14px; min-height: 18px; }
+label { display: block; text-align: left; font-size: 14px; color: #334155; margin: 18px 0 6px; }
+.row { display: flex; gap: 8px; }
+input {
+  flex: 1;
+  width: 100%;
+  padding: 11px 14px;
+  font-size: 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  outline: none;
+}
+input:focus { border-color: #16a34a; box-shadow: 0 0 0 3px #bbf7d0; }
+button {
+  padding: 11px 18px;
+  font-size: 15px;
+  border-radius: 10px;
+  border: 0;
+  background: #16a34a;
+  color: #fff;
+  cursor: pointer;
+  font-weight: 600;
+}
+button:disabled { opacity: 0.6; }
+button.ghost { background: transparent; color: #334155; border: 1px solid #cbd5e1; }
+button.danger { background: #dc2626; }
+.actions { display: flex; gap: 10px; justify-content: center; margin-top: 20px; flex-wrap: wrap; }
+.stack { display: grid; gap: 10px; margin-top: 16px; }
+.list { display: grid; gap: 8px; margin-top: 8px; }
+.item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #f0fdf4;
+  color: #14532d;
+  border: 1px solid #bbf7d0;
+}
+.spinner {
+  width: 34px;
+  height: 34px;
+  margin: 16px auto;
+  border: 4px solid #dcfce7;
+  border-top-color: #16a34a;
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+.spinner[hidden] { display: none; }
+@keyframes spin { to { transform: rotate(360deg); } }

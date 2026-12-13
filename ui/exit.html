@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Exit</title>
+    <link rel="stylesheet" href="kiosk.css" />
+  </head>
+  <body class="exit">
+    <main class="card small">
+      <h2>Invigilator</h2>
+      <section id="ask">
+        <p class="muted">Type the exit code shown on the Exam Centre PC (Live tab).</p>
+        <form id="form">
+          <input id="code" inputmode="numeric" autocomplete="off" placeholder="Exit code" />
+          <p id="error" class="error" role="alert"></p>
+          <div class="actions">
+            <button type="button" id="cancel" class="ghost">Back to the exam</button>
+            <button type="submit" id="ok">Unlock</button>
+          </div>
+        </form>
+      </section>
+      <section id="menu" hidden>
+        <p class="muted">Unlocked. Anything the student has typed is already saved on the Exam Centre.</p>
+        <div class="stack">
+          <button id="quit" class="danger">Close the kiosk</button>
+          <button id="setup">Change exam centre</button>
+          <button id="back" class="ghost">Back to the exam</button>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const { invoke } = window.__TAURI__.core
+      const $ = (id) => document.getElementById(id)
+
+      async function sha256(text) {
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text))
+        return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('')
+      }
+
+      // Ask the centre first; if it can't be reached, check against the code saved when the kiosk connected.
+      async function check(code) {
+        const cfg = await invoke('get_config')
+        if (cfg.centreUrl) {
+          const ctl = new AbortController()
+          const t = setTimeout(() => ctl.abort(), 4000)
+          try {
+            const r = await fetch(cfg.centreUrl + '/api/kiosk/exit', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code }),
+              signal: ctl.signal,
+            })
+            if (r.ok) return true
+            if (r.status === 401 || r.status === 429) {
+              const j = await r.json().catch(() => ({}))
+              throw new Error(j.error || 'Wrong exit code.')
+            }
+          } catch (e) {
+            if (e.name !== 'AbortError' && e.message && !/fetch|network/i.test(e.message)) throw e
+          } finally {
+            clearTimeout(t)
+          }
+        }
+        if (cfg.exitSalt && cfg.exitHash) return (await sha256(cfg.exitSalt + ':' + code)) === cfg.exitHash
+        throw new Error('Can\'t reach the Exam Centre to check the code.')
+      }
+
+      window.kioskReset = () => {
+        $('ask').hidden = false
+        $('menu').hidden = true
+        $('code').value = ''
+        $('error').textContent = ''
+        setTimeout(() => $('code').focus(), 50)
+      }
+
+      $('form').onsubmit = async (e) => {
+        e.preventDefault()
+        const code = $('code').value.trim()
+        if (!code) return
+        $('ok').disabled = true
+        $('error').textContent = ''
+        try {
+          if (!(await check(code))) throw new Error('Wrong exit code.')
+          await invoke('exit_unlocked')
+          $('ask').hidden = true
+          $('menu').hidden = false
+        } catch (err) {
+          $('error').textContent = err.message || String(err)
+          $('code').select()
+        } finally {
+          $('ok').disabled = false
+        }
+      }
+      const back = () => invoke('hide_exit')
+      $('cancel').onclick = back
+      $('back').onclick = back
+      $('quit').onclick = () => invoke('quit').catch((e) => ($('error').textContent = String(e)))
+      $('setup').onclick = () => invoke('back_to_setup').catch((e) => alert(e))
+      document.addEventListener('keydown', (e) => e.key === 'Escape' && back())
+      document.addEventListener('contextmenu', (e) => e.preventDefault())
+      window.kioskReset()
+    </script>
+  </body>
+</html>

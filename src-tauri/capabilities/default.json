@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Only the kiosk's own pages (setup and exit) may call the app. The exam page from the centre can't.",
+  "windows": ["main", "exit"],
+  "permissions": ["core:default"]
+}
