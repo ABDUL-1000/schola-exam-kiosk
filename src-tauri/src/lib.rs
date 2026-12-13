@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use tauri::{AppHandle, Manager, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri_plugin_updater::UpdaterExt;
 
 /// Added to the browser id so the centre knows the student is on the kiosk app.
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0 ScholaKiosk/0.1";
@@ -128,6 +129,39 @@ fn back_to_setup(app: AppHandle, state: State<Kiosk>) -> Result<(), String> {
     w.navigate(setup).map_err(|e| e.to_string())
 }
 
+/// A newer kiosk on schola.com.ng (signed with Schola's key), or nothing. Offline: an error.
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<Option<String>, String> {
+    let updater = app.updater_builder().timeout(Duration::from_secs(6)).build().map_err(|e| e.to_string())?;
+    Ok(updater.check().await.map_err(|e| e.to_string())?.map(|u| u.version))
+}
+
+/// Download and install the update; the installer then reopens the kiosk.
+/// Only from the setup page, never while a student is on the exam.
+#[tauri::command]
+async fn install_update(app: AppHandle, state: State<'_, Kiosk>) -> Result<(), String> {
+    if state.in_exam.load(Ordering::Relaxed) {
+        return Err("Updates only install from the start screen.".into());
+    }
+    let update = app
+        .updater()
+        .map_err(|e| e.to_string())?
+        .check()
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("This kiosk is up to date.")?;
+    let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| e.to_string())?;
+    // The installer replaces this program, so let the window close.
+    EXIT_OK.store(true, Ordering::Relaxed);
+    lockdown::set_locked(false);
+    if let Err(e) = update.install(bytes) {
+        EXIT_OK.store(false, Ordering::Relaxed);
+        lockdown::set_locked(true);
+        return Err(e.to_string());
+    }
+    app.restart();
+}
+
 #[tauri::command]
 fn hide_exit(app: AppHandle) {
     EXIT_OK.store(false, Ordering::Relaxed);
@@ -164,8 +198,9 @@ fn lock_window(w: &WebviewWindow) {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Kiosk { centre_origin: Mutex::new(None), in_exam: AtomicBool::new(false) })
-        .invoke_handler(tauri::generate_handler![get_config, save_config, local_ipv4s, open_centre, quit, exit_unlocked, back_to_setup, hide_exit])
+        .invoke_handler(tauri::generate_handler![get_config, save_config, local_ipv4s, open_centre, quit, exit_unlocked, back_to_setup, hide_exit, check_update, install_update])
         .setup(|app| {
             let handle = app.handle().clone();
 

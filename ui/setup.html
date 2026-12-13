@@ -10,6 +10,14 @@
     <main class="card">
       <img class="logo" src="logo.png" alt="" />
       <h1>Schola Exam Kiosk</h1>
+      <div id="update" class="update" hidden>
+        <p><strong>A new version of the kiosk is ready.</strong> <span id="update-text" class="muted"></span></p>
+        <div class="row">
+          <button id="update-now">Update now</button>
+          <button id="update-skip" class="ghost">Not now</button>
+        </div>
+        <p id="update-error" class="error" role="alert"></p>
+      </div>
       <p id="status" class="muted">Looking for the exam centre…</p>
       <div id="spinner" class="spinner"></div>
 
@@ -163,8 +171,43 @@
       document.addEventListener('contextmenu', (e) => e.preventDefault())
 
       // Start: the last centre first (unless the invigilator asked to pick another), then search.
+      // A newer kiosk (needs internet; skipped quietly when there is none). The invigilator
+      // chooses: Windows may ask for an administrator to allow it.
+      async function offerUpdate() {
+        let version = null
+        try {
+          version = await invoke('check_update')
+        } catch {}
+        if (!version) return
+        $('update-text').textContent = 'Version ' + version + '. It takes about a minute and reopens by itself.'
+        $('update').hidden = false
+        await new Promise((done) => {
+          $('update-skip').onclick = () => {
+            $('update').hidden = true
+            done()
+          }
+          $('update-now').onclick = async () => {
+            $('update-now').disabled = true
+            $('update-skip').disabled = true
+            $('update-error').textContent = ''
+            $('update-now').textContent = 'Downloading…'
+            try {
+              await invoke('install_update')
+            } catch (e) {
+              $('update-error').textContent = 'The update failed: ' + e
+              $('update-now').textContent = 'Try again'
+              $('update-now').disabled = false
+              $('update-skip').disabled = false
+            }
+          }
+        })
+      }
+
       ;(async () => {
         const search = new URLSearchParams(location.search).has('search')
+        $('status').textContent = 'Checking for updates…'
+        await offerUpdate()
+        $('status').textContent = 'Looking for the exam centre…'
         const cfg = await invoke('get_config')
         if (cfg.centreUrl) $('addr').value = cfg.centreUrl.replace('http://', '')
         if (!search && cfg.centreUrl) {

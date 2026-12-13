@@ -70,3 +70,6 @@ button.danger { background: #dc2626; }
 }
 .spinner[hidden] { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
+
+.update { border: 1px solid #93c5fd; background: #eff6ff; border-radius: 12px; padding: 12px 14px; margin: 8px 0 12px; text-align: left; }
+.update p { margin: 0 0 8px; }

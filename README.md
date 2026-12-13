@@ -47,3 +47,14 @@ npm run icons        # regenerate icons from the Schola logo
 - `ui/setup.html`: finds the centre. `ui/exit.html`: the invigilator's exit box.
 - Settings live in `%APPDATA%\ng.schola.examkiosk\kiosk.json` (centre address, school, salted
   hash of the exit code).
+
+## Release and auto-update
+
+1. Bump the version in **all three**: package.json, src-tauri/tauri.conf.json, src-tauri/Cargo.toml.
+2. `npm run release` (needs Rust on PATH and the signing key at `~/.tauri/schola-kiosk-updater.key`, or `KIOSK_SIGNING_KEY=<path>`). In `release/`: `schola-exam-kiosk-setup-<version>.exe` and `kiosk-latest.json`.
+3. Upload the .exe to `~/htdocs/schola-websites/installers/`, then `kiosk-latest.json` last.
+4. Update size and sha256 in schola-websites `src/constants/downloads.ts` and deploy the website.
+
+When a kiosk opens it checks `https://schola.com.ng/installers/kiosk-latest.json` (6 s timeout; skipped quietly with no internet). If there's a newer version, the start screen shows **Update now / Not now**. It never updates during an exam. Windows may ask for an administrator's permission. The kiosk reopens by itself afterwards.
+
+**The signing key:** kiosks only install updates signed with it (the public half is in tauri.conf.json). Back it up somewhere safe and never commit it. If it's lost, installed kiosks can't update automatically any more and need one manual reinstall of a build with a new key.
